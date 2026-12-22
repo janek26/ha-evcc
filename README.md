@@ -156,6 +156,21 @@ A custom Lovelace card for Home Assistant that provides a comprehensive Home Ass
 
 ## Using evcc with Home Assistant
 
+### Whole-home consumption including charging
+
+evcc's `homePower` excludes load points. If you use it as the whole-home meter in
+Home Assistant, a charging car can draw more than the displayed home total.
+
+On the evcc site device, enable **Total home power (including load points)** and
+**Total home energy (including load points)**. In the Energy dashboard, select
+the kWh sensor for **Home energy** and the W sensor for **Home power**. Keep
+each charger as an individual device so it appears in the breakdown.
+
+The kWh estimate starts when you enable the sensor, resumes after a restart,
+and skips gaps in readings. It cannot reconstruct earlier consumption. If you
+already calculate consumption from grid, solar and battery meters, the two
+new sensors are optional.
+
 ### Use Home Assistant sensor data as input for evcc (beyond the existing evcc HA-features)
 
 Please see the separate document where you can find examples [how to provide your evcc instance with HA sensor data](https://github.com/marq24/ha-evcc/blob/main/HA_AS_EVCC_SOURCE.md).
