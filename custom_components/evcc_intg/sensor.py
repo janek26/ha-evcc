@@ -3,11 +3,12 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timezone
 from numbers import Number
+from time import monotonic
 
-from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.components.sensor import RestoreSensor, SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import UnitOfEnergy, UnitOfPower, UnitOfTemperature, Platform
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -29,6 +30,7 @@ from custom_components.evcc_intg.pyevcc_ha.const import (
 )
 from custom_components.evcc_intg.pyevcc_ha.keys import Tag, camel_to_snake
 from . import EvccDataUpdateCoordinator, EvccBaseEntity
+from .home_consumption import HomeEnergy, total_home_power
 from .const import (
     DOMAIN,
     SENSOR_ENTITIES,
@@ -55,7 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
     if len(coordinator.data.get(ADDITIONAL_ENDPOINTS_DATA_EVCCCONF, {})) > 0:
         configuration_data_available = True
 
-    entities = []
+    entities = [TotalHomePowerSensor(coordinator), TotalHomeEnergySensor(coordinator)]
     entries_to_check = {}
     the_sensors_list = SENSOR_ENTITIES
 
@@ -483,6 +485,63 @@ def compress_general(data, time_key:str, value_key:str):
             return {"start_utc":start_timestamp_utc,
                     "deltas_in_minutes": deltas,
                     "values": values}
+
+
+class TotalHomePowerSensor(EvccBaseEntity, SensorEntity):
+    """Home and all active load points, in watts."""
+
+    def __init__(self, coordinator: EvccDataUpdateCoordinator):
+        super().__init__(Platform.SENSOR, coordinator, ExtSensorEntityDescription(
+            tag=Tag.HOMEPOWER,
+            key="homePowerTotal",
+            icon="mdi:home-lightning-bolt",
+            device_class=SensorDeviceClass.POWER,
+            state_class=SensorStateClass.MEASUREMENT,
+            native_unit_of_measurement=UnitOfPower.WATT,
+            suggested_display_precision=0,
+            entity_registry_enabled_default=False,
+        ))
+
+    @property
+    def native_value(self) -> float | None:
+        return total_home_power(self.coordinator.data) if self.available else None
+
+
+class TotalHomeEnergySensor(EvccBaseEntity, RestoreSensor):
+    """Cumulative energy including charging, independent of charger meter resets."""
+
+    def __init__(self, coordinator: EvccDataUpdateCoordinator):
+        super().__init__(Platform.SENSOR, coordinator, ExtSensorEntityDescription(
+            tag=Tag.HOMEPOWER,
+            key="homeEnergyTotal",
+            icon="mdi:home-lightning-bolt",
+            device_class=SensorDeviceClass.ENERGY,
+            state_class=SensorStateClass.TOTAL_INCREASING,
+            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+            suggested_display_precision=3,
+            entity_registry_enabled_default=False,
+        ))
+        self._energy = HomeEnergy()
+        interval = coordinator.update_interval
+        self._max_gap = max(120, 2 * interval.total_seconds()) if interval else 120
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # Restore the counter only. Never extrapolate a pre-restart load over downtime.
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            self._energy.kwh = float(last.native_value)
+        self._sample()
+
+    def _sample(self) -> None:
+        watts = total_home_power(self.coordinator.data) if self.available else None
+        self._energy.sample(watts, monotonic(), self._max_gap)
+        self._attr_native_value = self._energy.kwh
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._sample()
+        super()._handle_coordinator_update()
 
 
 class EvccSensor(EvccBaseEntity, SensorEntity, RestoreEntity):
