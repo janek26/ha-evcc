@@ -504,6 +504,8 @@
       "gridenergy": {"name": "Energy Grid"},
       "gridreturnenergy": {"name": "Energy Feedin"},
       "homepower": {"name": "Power Home"},
+      "homepowertotal": {"name": "Total home power (including load points)"},
+      "homeenergytotal": {"name": "Total home energy (including load points)"},
       "pvpower": {"name": "Power Solar"},
       "pv_0_power": {"name": "Power Solar 1"},
       "pv_1_power": {"name": "Power Solar 2"},
